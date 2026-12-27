@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+pydantic
+python-jose
+passlib[bcrypt]
+mcp<2
+google-genai
+python-dotenv

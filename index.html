@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Twiggy Genie</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 h-screen flex flex-col">
+  <header class="px-6 py-3 border-b border-slate-800 flex items-center justify-between bg-slate-900">
+    <div class="flex items-center gap-3">
+      <span class="text-xl font-bold text-orange-400">Twiggy Genie</span>
+      <span id="profileBadge" class="text-xs px-2 py-1 rounded bg-slate-800 text-slate-300">Not signed in</span>
+    </div>
+    <button onclick="quickEvalLogin()" class="text-xs px-3 py-1.5 rounded bg-orange-500 hover:bg-orange-400 font-medium text-white">
+      Quick Demo Login (Veg, No Peanut, Bengaluru)
+    </button>
+  </header>
+
+  <main class="flex-1 grid grid-cols-1 md:grid-cols-3 overflow-hidden">
+    <!-- Chat Panel -->
+    <section class="md:col-span-2 flex flex-col border-r border-slate-800">
+      <div id="messages" class="flex-1 overflow-y-auto p-6 space-y-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 text-sm text-slate-300">
+          Click <strong>Quick Demo Login</strong> above, then try:<br/>
+          <em class="text-orange-300">"order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian"</em>
+        </div>
+      </div>
+      <form onsubmit="sendMsg(event)" class="p-4 border-t border-slate-800 bg-slate-900 flex gap-2">
+        <input id="chatInput" type="text" placeholder="Ask Genie to find food, edit cart, or order..."
+               class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 text-sm focus:outline-none focus:border-orange-500" />
+        <button type="submit" class="px-5 py-2 rounded-lg bg-orange-500 hover:bg-orange-400 font-semibold text-sm">Send</button>
+      </form>
+    </section>
+
+    <!-- Live Cart & Orders Panel -->
+    <aside class="p-6 overflow-y-auto bg-slate-900/50 space-y-6">
+      <div>
+        <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-400 mb-3">Live Cart</h2>
+        <div id="cartPanel" class="text-sm text-slate-400 bg-slate-900 border border-slate-800 rounded-xl p-4">
+          Cart is empty.
+        </div>
+      </div>
+      <div>
+        <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-400 mb-3">Recent Orders</h2>
+        <div id="ordersPanel" class="text-sm text-slate-400 bg-slate-900 border border-slate-800 rounded-xl p-4">
+          No orders yet.
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    let token = localStorage.getItem("twiggy_token") || "";
+
+    async function quickEvalLogin() {
+      const res = await fetch("/api/eval/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 500 })
+      });
+      const data = await res.json();
+      token = data.token;
+      localStorage.setItem("twiggy_token", token);
+      document.getElementById("profileBadge").textContent = "Veg • No Peanut • Bengaluru";
+      refreshCart();
+      refreshOrders();
+    }
+
+    function addBubble(role, text, tools = []) {
+      const wrap = document.createElement("div");
+      wrap.className = role === "user"
+        ? "ml-auto max-w-[80%] bg-orange-600 text-white rounded-xl p-3 text-sm"
+        : "mr-auto max-w-[85%] bg-slate-900 border border-slate-800 text-slate-200 rounded-xl p-4 text-sm whitespace-pre-wrap";
+      let html = "";
+      if (tools.length) {
+        html += `<div class="flex flex-wrap gap-1.5 mb-2">` +
+          tools.map(t => `<span class="text-[11px] px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-orange-300">⚙ ${t.tool}</span>`).join("") +
+          `</div>`;
+      }
+      html += text.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      wrap.innerHTML = html;
+      const box = document.getElementById("messages");
+      box.appendChild(wrap);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function sendMsg(e) {
+      e.preventDefault();
+      if (!token) await quickEvalLogin();
+      const input = document.getElementById("chatInput");
+      const msg = input.value.trim();
+      if (!msg) return;
+      input.value = "";
+      addBubble("user", msg);
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+        body: JSON.stringify({ message: msg })
+      });
+      const data = await res.json();
+      addBubble("assistant", data.reply || "No reply", data.tool_calls || []);
+      renderCart(data.cart);
+      refreshOrders();
+    }
+
+    function renderCart(cart) {
+      const el = document.getElementById("cartPanel");
+      if (!cart || !cart.items || !cart.items.length) {
+        el.innerHTML = "Cart is empty.";
+        return;
+      }
+      el.innerHTML = cart.items.map(i =>
+        `<div class="flex justify-between py-1 border-b border-slate-800">
+           <span>${i.quantity}x ${i.name}</span><span>₹${i.line_total}</span>
+         </div>`
+      ).join("") +
+      `<div class="flex justify-between pt-2 text-slate-300"><span>Delivery</span><span>₹${cart.delivery_fee}</span></div>` +
+      `<div class="flex justify-between pt-1 font-bold text-white"><span>Total</span><span>₹${cart.total}</span></div>` +
+      `<div class="text-xs text-slate-400 mt-1">ETA: ~${cart.eta_minutes} min</div>`;
+    }
+
+    async function refreshCart() {
+      if (!token) return;
+      const res = await fetch("/api/cart", { headers: { "Authorization": "Bearer " + token } });
+      if (res.ok) renderCart(await res.json());
+    }
+
+    async function refreshOrders() {
+      if (!token) return;
+      const res = await fetch("/api/orders", { headers: { "Authorization": "Bearer " + token } });
+      if (!res.ok) return;
+      const data = await res.json();
+      const el = document.getElementById("ordersPanel");
+      if (!data.orders.length) { el.innerHTML = "No orders yet."; return; }
+      el.innerHTML = data.orders.map(o =>
+        `<div class="py-2 border-b border-slate-800">
+           <div class="flex justify-between font-medium text-white"><span>${o.id}</span><span class="text-orange-400">${o.status}</span></div>
+           <div class="text-xs text-slate-400">₹${o.total_amount} • ${o.items.length} item(s)</div>
+         </div>`
+      ).join("");
+    }
+  </script>
+</body>
+</html>

@@ -10,6 +10,7 @@ from typing import Optional, List, Dict, Any
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Header, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from jose import jwt, JWTError
@@ -607,6 +608,14 @@ def cancel_order(order_id: str) -> dict:
 # FastAPI App
 # ---------------------------------------------------------------------------
 app = FastAPI(title="Twiggy Genie API & MCP")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 @app.middleware("http")
 async def mcp_auth_middleware(request: Request, call_next):
